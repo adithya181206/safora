@@ -13,7 +13,7 @@ Elderly and first-time smartphone users cannot reliably tell whether a call, SMS
 
 ---
 
-## Features (MVP)
+## Features
 
 | Feature | Status |
 |---|---|
@@ -33,7 +33,7 @@ Elderly and first-time smartphone users cannot reliably tell whether a call, SMS
 | Font-size slider (persisted) | ✅ |
 | Slow-down interstitial before HIGH results | ✅ |
 | Admin Dashboard (aggregate metrics + paginated redacted reports) | ✅ |
-| Auth (email/password + JWT refresh) | ✅ |
+| Auth (Firebase Authentication Email/Password + ID token verification) | ✅ |
 | Feedback loop (per analysis) | ✅ |
 
 ---
@@ -41,18 +41,19 @@ Elderly and first-time smartphone users cannot reliably tell whether a call, SMS
 ## Architecture
 
 ```
-frontend (React + Vite + Tailwind v4)  :5173
+frontend (React 19 + Vite 8 + Tailwind v4 + Firebase Auth SDK) :5173
           │
-          │ Vite proxy /api/*
+          │ Vite proxy / Nginx proxy /api/*
           ▼
 backend (Node.js + Express + TypeScript) :3001
           │
+          ├── Firebase Admin Auth (verifies Firebase ID tokens + RBAC claims)
           ├── Redaction Service (strips OTPs/PINs/UPI/Cards before DB or AI)
           ├── Hybrid Detection Engine (Rule Engine + Gemini 2.5 Flash)
           ├── Retention Cleanup Job (node-cron daily user-retention purge)
           │
           ▼
-SQLite via Prisma ORM (`backend/prisma/dev.db`)
+Firebase Cloud Firestore (`users`, `analyses`, `trustedContacts`, `scamReports`, `scamPatterns`, `feedback`)
 ```
 
 ---
@@ -61,11 +62,11 @@ SQLite via Prisma ORM (`backend/prisma/dev.db`)
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS v4 |
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS v4, Firebase Auth Web SDK |
 | UI library | lucide-react, recharts |
-| Backend | Node.js, Express, TypeScript |
-| Database | SQLite (`file:./dev.db`) + Prisma ORM (zero-config local setup) |
-| Auth | JWT (15-min access + 7-day refresh in httpOnly cookie) |
+| Backend | Node.js, Express, TypeScript, Firebase Admin SDK |
+| Database | Firebase Cloud Firestore |
+| Auth | Firebase Authentication (`Bearer <idToken>` verified by `firebase-admin`) |
 | Detection engine | Hybrid AI (`@google/genai` Gemini 2.5 Flash) + Pure TypeScript Rule Engine (automatic rule fallback) |
 | OCR | Tesseract.js (client-side browser OCR, image never leaves device) |
 | Voice | Browser Web Speech API (TTS + live call speech recognition) |
@@ -77,36 +78,32 @@ SQLite via Prisma ORM (`backend/prisma/dev.db`)
 
 ### Prerequisites
 - Node.js 20+
+- A Firebase project with **Authentication (Email/Password)** and **Cloud Firestore** enabled
 
-### 1. Clone & install
+### 1. Install & Configure
 
 ```bash
-git clone <repo>
-
 # Backend
 cd backend
 npm install
 cp .env.example .env
-# Edit .env with your JWT secrets and optional GEMINI_API_KEY
+# Add your Firebase Admin service account JSON at backend/firebase-service-account.json
+# (or set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY in backend/.env)
 
 # Frontend
 cd ../frontend
 npm install
+cp .env.example .env
+# Add your VITE_FIREBASE_* Web config keys in frontend/.env
 ```
 
-### 2. Database (Zero-Config SQLite)
+### 2. Seed Firebase (Admin + Scam Patterns)
 
 ```bash
-cd backend
-
-# Sync schema to SQLite (prisma/dev.db)
-npx prisma db push
-
-# Seed scam patterns + admin user
-npm run prisma:seed
+npm --prefix backend run seed
 ```
 
-Admin credentials (change immediately!):
+Default seeded admin credentials (change immediately after first login):
 - Email: `admin@scamsathi.in`
 - Password: `Admin@ScamSathi2026!`
 
@@ -114,41 +111,34 @@ Admin credentials (change immediately!):
 
 ```bash
 # Terminal 1 — Backend
-cd backend
-npm run dev    # http://localhost:3001
+npm --prefix backend run dev    # http://localhost:3001
 
 # Terminal 2 — Frontend
-cd frontend
-npm run dev    # http://localhost:5173
+npm --prefix frontend run dev   # http://localhost:5173
 ```
 
 ### 4. Run with Docker Compose
 
 ```bash
-# Copy .env
-cp backend/.env.example backend/.env
-# Edit DATABASE_URL if needed (docker compose uses postgres:postgres@postgres:5432/scamsathi)
-
+# Ensure backend/.env and frontend/.env (or build args) are configured
 docker compose up --build
 ```
 
 ---
 
-## Environment Variables
+## Testing & Verification
 
-Create `backend/.env` (copy from `.env.example`):
+```bash
+# Backend unit + Supertest API integration tests
+npm --prefix backend test
 
-```env
-DATABASE_URL="file:./dev.db"
-JWT_SECRET=<64-char random string>
-JWT_REFRESH_SECRET=<64-char random string>
-PORT=3001
-FRONTEND_URL=http://localhost:5173
-NODE_ENV=development
-GEMINI_API_KEY=<optional Google Gemini API key for Hybrid AI mode>
+# Backend TypeScript build
+npm --prefix backend run build
+
+# Frontend lint & production build
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
-
-> **Never commit `.env`**. The `.env.example` file is safe to commit.
 
 ---
 
@@ -157,18 +147,17 @@ GEMINI_API_KEY=<optional Google Gemini API key for Hybrid AI mode>
 ### Auth
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/auth/register` | Create account |
-| POST | `/api/auth/login` | Sign in |
-| POST | `/api/auth/refresh` | Refresh access token |
-| POST | `/api/auth/logout` | Sign out |
-| GET  | `/api/auth/me` | Get current user |
-| PATCH | `/api/auth/settings` | Update language/font/retention |
+| POST | `/api/auth/sync` | Sync/create Firestore user profile after Firebase Auth sign-up |
+| GET  | `/api/auth/me` | Get current authenticated user profile |
+| PATCH | `/api/auth/settings` | Update language, font size, or retention days |
 
 ### Analysis
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/analyze/message` | Scan a text message |
+| POST | `/api/analyze/call` | Scan a call transcript snippet |
 | POST | `/api/analyze/url` | Scan a URL |
+| POST | `/api/analyze/caller-check` | Classify incoming phone number |
 
 ### History
 | Method | Path | Description |
@@ -177,16 +166,16 @@ GEMINI_API_KEY=<optional Google Gemini API key for Hybrid AI mode>
 | DELETE | `/api/analyses/:id` | Delete one analysis |
 | DELETE | `/api/analyses` | Delete all analyses |
 
-### Trusted Contacts
+### Trusted Contacts & Reports
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/trusted-contacts` | List contacts |
-| POST | `/api/trusted-contacts` | Add contact |
+| POST | `/api/trusted-contacts` | Add contact (max 5) |
 | DELETE | `/api/trusted-contacts/:id` | Remove contact |
-
-### Feedback
-| Method | Path | Description |
-|---|---|---|
+| POST | `/api/reports` | Register redacted fraud report |
+| GET | `/api/reports/my` | List user's registered reports |
+| GET | `/api/reports/:id` | Get single report details |
+| GET | `/api/patterns` | List educational scam patterns (public) |
 | POST | `/api/feedback` | Submit accuracy feedback |
 
 ### Admin (role-gated)
@@ -194,79 +183,6 @@ GEMINI_API_KEY=<optional Google Gemini API key for Hybrid AI mode>
 |---|---|---|
 | GET | `/api/admin/stats` | Aggregate metrics |
 | GET | `/api/admin/reports` | Paginated reports |
-
----
-
-## Risk Engine
-
-The detection engine uses weighted signal scoring (capped at 100):
-
-| Signal | Weight |
-|---|---|
-| OTP Request | +25 |
-| PIN/Password Request | +25 |
-| Remote Access Request | +25 |
-| Suspicious URL | +25 |
-| Financial/Payment Request | +20 |
-| Urgency/Threat | +15 |
-| Impersonation | +15 |
-| Prize/Lottery | +15 |
-| KYC Request | +15 |
-
-**Hard floor rule:** Any single OTP, PIN, or remote-access signal forces minimum 🟠 Caution.
-
-**Score bands:**
-- **Messages & Calls:**
-  - `0–30` → 🟢 Low Concern
-  - `31–60` → 🟠 Caution
-  - `61–100` → 🔴 High-Risk Indicators
-- **URLs:**
-  - `0–24` → 🟢 Low Concern
-  - `25–59` → 🟠 Caution
-  - `60–100` → 🔴 High-Risk Indicators
-
----
-
-## Privacy & Security
-
-- **No raw messages stored** — only redacted evidence (OTPs/PINs/card numbers stripped)
-- **Explicit user control** — configurable history retention (30/90/180 days), delete anytime
-- **httpOnly cookies** for refresh tokens (XSS-resistant)
-- **bcrypt cost 12** for password hashing
-- **Rate limiting** on auth (20/15min) and analysis (15/min) endpoints
-- **Zod validation** on all request bodies
-- **CORS allowlist** — only your frontend origin
-- **Helmet** for security headers (CSP, HSTS, X-Frame-Options)
-- Parameterised queries via Prisma (SQL injection safe by default)
-
----
-
-## Limitations
-
-- **MVP only uses rule-based detection** — no ML classifier yet (Phase 2)
-- **No OCR** — screenshot analysis is Phase 2 (Tesseract.js, client-side)
-- **No voice** — speech input/output is Phase 2 (Browser Web Speech API)
-- **Community reporting** — Phase 2
-- **LLM explanation layer** — Phase 2 (Anthropic Claude, requires API key)
-- Call interception is **not implemented** and will never be implemented silently — any future call feature requires explicit user consent every time
-
----
-
-## Phase 2 Roadmap
-
-- [ ] Screenshot OCR (Tesseract.js, client-side, no server upload)
-- [ ] Voice input/output (Web Speech API)
-- [ ] Community scam reporting with pattern clustering
-- [ ] ML classifier (TF-IDF + Logistic Regression via Python/FastAPI)
-- [ ] LLM explanation layer (Anthropic Claude, with anti-hallucination guardrails)
-- [ ] Second regional language (Hindi)
-- [ ] SMS-based fallback
-
----
-
-## Contributing
-
-See the implementation plan for architecture decisions. All safety-critical translations must be human-reviewed — never machine-translated without review.
 
 ---
 
