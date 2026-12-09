@@ -1,4 +1,4 @@
-# ScamSathi AI 🛡️
+# Safora 🛡️
 ### *"Pause. Check. Stay Safe."*
 
 > An AI-powered digital scam protection & awareness platform for elderly users — built with explainability, accessibility, and privacy at its core.
@@ -7,7 +7,7 @@
 
 ## Problem
 
-Elderly and first-time smartphone users cannot reliably tell whether a call, SMS, WhatsApp message, or link is genuine or a scam. ScamSathi AI acts as a **digital safety companion** that analyses suspicious content, explains detected warning signs in plain language, and guides users toward safer actions.
+Elderly and first-time smartphone users cannot reliably tell whether a call, SMS, WhatsApp message, or link is genuine or a scam. Safora acts as a **digital safety companion** that analyses suspicious content, explains detected warning signs in plain language, and guides users toward safer actions.
 
 **The system assists — it never makes financial or legal decisions on anyone's behalf.**
 
@@ -186,5 +186,5 @@ npm --prefix frontend run build
 
 ---
 
-*ScamSathi AI is a decision-support tool, not a fraud-determination authority.*
+*Safora is a decision-support tool, not a fraud-determination authority.*
 *It assists users to pause, understand, verify, and decide — it never acts on their behalf.*
